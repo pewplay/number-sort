@@ -1,1110 +1,557 @@
-"use strict";
-(() => {
-  var __defProp = Object.defineProperty;
-  var __defProps = Object.defineProperties;
-  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
-  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-  var __spreadValues = (a, b) => {
-    for (var prop in b || (b = {}))
-      if (__hasOwnProp.call(b, prop))
-        __defNormalProp(a, prop, b[prop]);
-    if (__getOwnPropSymbols)
-      for (var prop of __getOwnPropSymbols(b)) {
-        if (__propIsEnum.call(b, prop))
-          __defNormalProp(a, prop, b[prop]);
-      }
-    return a;
+/* Number Sort — PewPlay original. Sliding tiles, boards 3x3..13x13,
+   constructive solver for hints/robot, patterns per home row. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var MODES = {
+    gentle:   { label: 'Gentle',   hints: Infinity, peek: true,  ghost: true,  mult: 1 },
+    classic:  { label: 'Classic',  hints: 10,       peek: true,  ghost: false, mult: 1 },
+    marathon: { label: 'Marathon', hints: 3,        peek: false, ghost: false, mult: 1.5 }
   };
-  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+  var ROW_HUES = [6, 32, 48, 130, 174, 205, 238, 268, 300, 330, 16, 96, 196];
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('number-sort:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('number-sort:' + k, JSON.stringify(v)); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem('number-sort:' + k); } catch (e) {} }
+  };
+  var mode = store.get('mode', 'classic'); if (!MODES[mode]) mode = 'classic';
+  var size = store.get('size', 4); if (!(size >= 3 && size <= 13)) size = 4;
+  var unlocked = !!store.get('unlocked', false);
+  var muted = !!store.get('muted', false);
+  if (size > 8 && !unlocked) size = 8;
 
-  // src/utils/helpers.ts
-  var $ = document.querySelector.bind(document);
-  var $$ = document.querySelectorAll.bind(document);
-  var $on = (target, type, callback) => target == null ? void 0 : target.addEventListener(type, callback);
-  var setHtml = (element, html) => {
-    if (element) {
-      element.innerHTML = html;
-    }
-  };
-  var generateUUID = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    const v = c === "x" ? r : r & 3 | 8;
-    return v.toString(16);
-  });
-  var addClass = (target, className = "") => {
-    if (target) {
-      className.split(" ").forEach((classText) => {
-        target.classList.add(classText);
-      });
-    }
-  };
-  var removeClass = (target, className = "") => {
-    if (target) {
-      className.split(" ").forEach((classText) => {
-        target.classList.remove(classText);
-      });
-    }
-  };
-  var addStyle = (target, styles) => {
-    if (target) {
-      for (const style in styles) {
-        target.style[style] = styles[style];
-      }
-    }
-  };
-  var debounce = (fn, delay2) => {
-    let t;
-    return function() {
-      clearTimeout(t);
-      t = window.setTimeout(fn, delay2);
-    };
-  };
-  var delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  var eventButton = (cb) => {
-    $$("button:not(.tile)").forEach((button) => {
-      $on(button, "click", (e) => {
-        cb(e.currentTarget.id);
-      });
-    });
-  };
-  var fillArray = (length = 1) => Array.from({ length }, (_, index) => index);
-  var isValidJson = (json = "") => {
+  var n = size, board = [], moves = 0, hintsLeft = Infinity, assisted = false;
+  var playing = false, paused = false, finished = false, robotTimer = null;
+  var elapsed = 0, startedAt = 0, timerOn = false, tickTimer = null;
+  var undoStack = [], solutionCache = null, tileEls = {}, peekOn = false;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- audio (code only) ---------- */
+  var AC = null;
+  function beep(freq, dur, type, vol, delay) {
+    if (muted) return;
     try {
-      JSON.parse(json);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  };
-  var serializeIntervalNumber = (number = 0) => number <= 9 ? `0${number}` : `${number}`;
-  var showIntervalValue = (timer) => `${serializeIntervalNumber(timer.m)}:${serializeIntervalNumber(timer.s)}`;
-  var timeToseconds = (timer) => timer.m * 60 + timer.s;
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      var t = AC.currentTime + (delay || 0);
+      var o = AC.createOscillator(), g = AC.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol || 0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function sndSlide(home) { beep(320 + home * 4, 0.07, 'triangle', 0.05); }
+  function sndBad() { beep(150, 0.12, 'square', 0.04); }
+  function sndWin() { [523, 659, 784, 1047].forEach(function (f, i) { beep(f, 0.22, 'triangle', 0.09, i * 0.11); }); }
 
-  // src/utils/icons.ts
-  var svg = (body, extra = "") => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${body}</svg>`;
-  var stroke = `fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"`;
-  var ICONS = {
-    back: svg(`<path d="M15 5l-7 7 7 7" ${stroke}/>`),
-    soundOn: svg(
-      `<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" ${stroke}/>`
-    ),
-    soundOff: svg(
-      `<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6" ${stroke}/>`
-    ),
-    help: svg(
-      `<path d="M9 18h6M10 21h4" ${stroke}/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="currentColor"/>`
-    ),
-    solve: svg(`<path d="M6 4l8 8-8 8M13 4l8 8-8 8" ${stroke}/>`),
-    restart: svg(
-      `<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" ${stroke}/><path d="M5 3v4.5h4.5" ${stroke}/>`
-    ),
-    clock: svg(
-      `<circle cx="12" cy="13" r="8" ${stroke}/><path d="M12 9v4l2.5 2.5M9 2.5h6" ${stroke}/>`
-    ),
-    lock: svg(
-      `<rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" ${stroke}/>`
-    ),
-    info: svg(
-      `<path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.4-1.5 1.2-1.5 2.2v.6" ${stroke}/><circle cx="12" cy="18.5" r="1.6" fill="currentColor"/>`
-    ),
-    trophy: svg(
-      `<path d="M7 4h10v5a5 5 0 0 1-10 0z" fill="currentColor"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8 20.5h8" ${stroke}/>`
-    ),
-    robot: svg(
-      `<rect x="4.5" y="8" width="15" height="11" rx="3" fill="currentColor"/><path d="M12 4.5V8" ${stroke}/><circle cx="12" cy="3.6" r="1.5" fill="currentColor"/><circle cx="9" cy="13" r="1.6" fill="#fff"/><circle cx="15" cy="13" r="1.6" fill="#fff"/><path d="M2.5 12.5v3M21.5 12.5v3" ${stroke}/>`
-    ),
-    sad: svg(
-      `<circle cx="12" cy="12" r="9" ${stroke}/><circle cx="9" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="10" r="1.3" fill="currentColor"/><path d="M8.5 16.5a4.5 4.5 0 0 1 7 0" ${stroke}/>`
-    )
-  };
-
-  // src/utils/storage.ts
-  var CACHE_KEY = "number-sort:progress";
-  var saveCache = (data) => {
-    try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-    } catch (_) {
+  /* ---------- board logic ---------- */
+  function solvedBoard(nn) { var b = []; for (var i = 1; i < nn * nn; i++) b.push(i); b.push(0); return b; }
+  function isSolved(b) { for (var i = 0; i < b.length - 1; i++) if (b[i] !== i + 1) return false; return b[b.length - 1] === 0; }
+  function homeCount(b) { var c = 0; for (var i = 0; i < b.length - 1; i++) if (b[i] === i + 1) c++; return c; }
+  function mulberry(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function scramble(nn, rng) {
+    var b = solvedBoard(nn), blank = nn * nn - 1, prev = -1;
+    var steps = nn * nn * 10;
+    for (var s = 0; s < steps; s++) {
+      var opts = neighbours(blank, nn).filter(function (p) { return p !== prev; });
+      var p = opts[Math.floor(rng() * opts.length)];
+      b[blank] = b[p]; b[p] = 0; prev = blank; blank = p;
     }
-  };
-  var getDataCache = () => {
-    let data = "";
-    try {
-      data = localStorage.getItem(CACHE_KEY) || "";
-    } catch (_) {
-      data = "";
-    }
-    return data !== "" && isValidJson(data) ? JSON.parse(data) : {};
-  };
-  var savePropierties = (property, value) => {
-    const localCache = getDataCache();
-    localCache[property] = value;
-    saveCache(localCache);
-  };
-  var getValueFromCache = (key = "", initial) => {
-    var _a;
-    const localCache = getDataCache();
-    return (_a = localCache[key]) != null ? _a : initial;
-  };
-
-  // src/utils/sounds.ts
-  var zzfx;
-  var zzfxV;
-  var zzfxX;
-  zzfxV = 0.3;
-  zzfx = // play sound
-  (p = 1, k = 0.05, b = 220, e = 0, r = 0, t = 0.1, q = 0, D = 1, u = 0, y = 0, v = 0, z = 0, l = 0, E = 0, A = 0, F = 0, c = 0, w = 1, m = 0, B = 0, M = Math, R = 44100, d = 2 * M.PI, G = u *= 500 * d / R / R, C = b *= (1 - k + 2 * k * M.random(k = [])) * d / R, g = 0, H = 0, a = 0, n = 1, I = 0, J = 0, f = 0, x, h) => {
-    e = R * e + 9;
-    m *= R;
-    r *= R;
-    t *= R;
-    c *= R;
-    y *= 500 * d / R ** 3;
-    A *= d / R;
-    v *= d / R;
-    z *= R;
-    l = R * l | 0;
-    for (h = e + m + r + t + c | 0; a < h; k[a++] = f)
-      ++J % (100 * F | 0) || (f = q ? 1 < q ? 2 < q ? 3 < q ? M.sin((g % d) ** 3) : M.max(M.min(M.tan(g), 1), -1) : 1 - (2 * g / d % 2 + 2) % 2 : 1 - 4 * M.abs(M.round(g / d) - g / d) : M.sin(g), f = (l ? 1 - B + B * M.sin(d * a / l) : 1) * (0 < f ? 1 : -1) * M.abs(f) ** D * zzfxV * p * (a < e ? a / e : a < e + m ? 1 - (a - e) / m * (1 - w) : a < e + m + r ? w : a < h - c ? (h - a - c) / t * w : 0), f = c ? f / 2 + (c > a ? 0 : (a < h - c ? 1 : (h - a) / c) * k[a - c | 0] / 2) : f), x = (b += u += y) * M.cos(A * H++), g += x - x * E * (1 - 1e9 * (M.sin(a) + 1) % 2), n && ++n > z && (b += v, C += v, n = 0), !l || ++I % l || (b = C, u = G, n || (n = 1));
-    p = zzfxX.createBuffer(1, h, R);
-    p.getChannelData(0).set(k);
-    b = zzfxX.createBufferSource();
-    b.buffer = p;
-    b.connect(zzfxX.destination);
-    b.start();
+    if (isSolved(b) || homeCount(b) > (nn * nn - 1) * 0.45) return scramble(nn, rng);
     return b;
-  };
-  var getAudio = () => {
-    if (!zzfxX) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return null;
-      zzfxX = new Ctx();
-    }
-    if (zzfxX.state === "suspended") zzfxX.resume();
-    return zzfxX;
-  };
-  var soundsEnabled = getValueFromCache("sound", true);
-  var SOUNDS = {
-    gameOver: [, , 20, 0.04, , 0.6, , 1.31, , , -990, 0.06, 0.17, , , 0.04, 0.07],
-    shot: [, , 150, 0.05, , 0.05, , 1.3, , , , , , 3],
-    click: [, , 537, 0.02, 0.02, 0.22, 1, 1.59, -6.98, 4.97],
-    blocked: [, , 925, 0.04, 0.3, 0.6, 1, 0.3, , 6.27, -184, 0.09, 0.17]
-  };
-  var lastSound = { type: "", time: 0 };
-  var PlaySound = (type) => {
-    const now = performance.now();
-    if (lastSound.type === type && now - lastSound.time < 45) return;
-    lastSound = { type, time: now };
-    if (soundsEnabled && getAudio()) {
-      try {
-        zzfx(...SOUNDS[type]);
-      } catch (_) {
+  }
+  function neighbours(p, nn) {
+    var r = Math.floor(p / nn), c = p % nn, out = [];
+    if (r > 0) out.push(p - nn);
+    if (r < nn - 1) out.push(p + nn);
+    if (c > 0) out.push(p - 1);
+    if (c < nn - 1) out.push(p + 1);
+    return out;
+  }
+
+  /* ---------- constructive solver ----------
+     Places tiles row by row (last two of a row as a pair, then the last
+     two rows column by column, final 2x3 by BFS). Each placement is an
+     A* over (tile positions..., blank) with frozen cells blocked; other
+     tiles are indistinguishable, so every abstract move is a real slide.
+     Returns tile positions to slide, in order. */
+  function astar(nn, frozen, tiles, goals) {
+    var k = goals.length;
+    function h(s) { var d = 0; for (var i = 0; i < k; i++) d += Math.abs(Math.floor(s[i] / nn) - Math.floor(goals[i] / nn)) + Math.abs(s[i] % nn - goals[i] % nn); return d; }
+    function key(s) { var x = 0; for (var i = 0; i < s.length; i++) x = x * 169 + s[i]; return x; }
+    if (h(tiles) === 0) return [];
+    var heap = [[h(tiles), 0, tiles]], came = new Map(), gScore = new Map();
+    came.set(key(tiles), null); gScore.set(key(tiles), 0);
+    function push(item) { heap.push(item); var i = heap.length - 1; while (i > 0) { var par = (i - 1) >> 1; if (heap[par][0] <= heap[i][0]) break; var t = heap[par]; heap[par] = heap[i]; heap[i] = t; i = par; } }
+    function pop() { var top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; var i = 0; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; var t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m; } } return top; }
+    while (heap.length) {
+      var cur = pop(), gc = cur[1], s = cur[2];
+      if (gc !== gScore.get(key(s))) continue;
+      if (h(s) === 0) {
+        var movesOut = [], node = s;
+        while (came.get(key(node))) { var rec = came.get(key(node)); movesOut.push(rec[1]); node = rec[0]; }
+        return movesOut.reverse();
       }
-    }
-  };
-  var isSoundsEnabled = () => soundsEnabled;
-  var toogleSounds = (element) => {
-    soundsEnabled = !soundsEnabled;
-    savePropierties("sound", soundsEnabled);
-    setHtml(element, soundsEnabled ? ICONS.soundOn : ICONS.soundOff);
-    element.setAttribute("aria-label", soundsEnabled ? "Mute sounds" : "Unmute sounds");
-  };
-
-  // src/utils/constants.ts
-  var ROOT = "root";
-  var CONTAINER = "container";
-  var LEVEL_ENABLES_OTHER_LEVELS = 8;
-  var TOTAL_LEVELS = 11;
-  var NUMBER_HELP_PER_LEVEL = fillArray(
-    TOTAL_LEVELS
-  ).map((v, i) => ({
-    [String(v + 3)]: 5 + i * 5
-  })).reduce((a, s) => __spreadValues(__spreadValues({}, a), s), {});
-
-  // src/components/container/index.ts
-  var container_default = () => (
-    /*html*/
-    `<div id="${CONTAINER}" class="wh"></div>`
-  );
-
-  // src/utils/resize-screen.ts
-  var layout = () => {
-    var _a, _b;
-    const game = $(".game");
-    if (!game) return;
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    const landscape = W > H * 1.08;
-    game.classList.toggle("land", landscape);
-    const size = +(game.dataset.size || 3);
-    const margin = Math.max(16, Math.min(W, H) * 0.035);
-    let board;
-    if (landscape) {
-      const zoom = Math.max(1, Math.min(1.45, H / 720));
-      const panel = Math.max(190, Math.min(280 * zoom, W * 0.24));
-      game.style.setProperty("--pz", `${zoom}`);
-      game.style.setProperty("--pw", `${panel / zoom}px`);
-      board = Math.min(H - margin * 2, W - panel - margin * 3);
-    } else {
-      const header = ((_a = $(".game-he")) == null ? void 0 : _a.offsetHeight) || 80;
-      const footer = ((_b = $(".game-fo")) == null ? void 0 : _b.offsetHeight) || 100;
-      board = Math.min(W - margin * 2, H - header - footer - margin * 2);
-    }
-    board = Math.max(120, Math.floor(board));
-    const tile = board / size;
-    const digits = String(size * size - 1).length;
-    game.style.setProperty("--bs", `${board}px`);
-    game.style.setProperty("--tf", `${tile * Math.min(0.62, 1.15 / digits)}px`);
-    game.style.setProperty(
-      "--tr",
-      `${Math.max(4, Math.min(16, tile * 0.13))}px`
-    );
-  };
-  var resize_screen_default = debounce(layout, 60);
-
-  // src/components/game/components/footer/index.ts
-  var buttons = [
-    ["help", ICONS.help, "Hint"],
-    ["solve", ICONS.solve, "Solve"],
-    ["restart", ICONS.restart, "New shuffle"]
-  ];
-  var footer_default = () => {
-    return (
-      /*html*/
-      `<div class="game-fo jc"><button id="start" class="button">Start</button><div class="game-fo-o jc">${buttons.map(([id, icon, title]) => {
-        return `<div class="game-fo-c"><button class="game-fo-b jc" id="${id}" title="${title}" aria-label="${title}">${icon}${id === "help" ? `<span class="jc"></span>` : ""}</button><div class="game-fo-l">${title}</div></div>`;
-      }).join("")}</div></div>`
-    );
-  };
-
-  // src/components/game/components/grid/index.ts
-  var grid_default = () => (
-    /*html*/
-    `<div class="grid"></div>`
-  );
-
-  // src/components/sound/index.ts
-  var sound_default = () => (
-    /*html*/
-    `<button id="sounds" class="rb jc" aria-label="${isSoundsEnabled() ? "Mute sounds" : "Unmute sounds"}" title="Sound on/off">${isSoundsEnabled() ? ICONS.soundOn : ICONS.soundOff}</button>`
-  );
-
-  // src/components/game/components/header/index.ts
-  var header_default = (size = 3) => (
-    /*html*/
-    `<div class="game-he"><button id="lobby" class="rb jc" aria-label="Back to the levels" title="Back to the levels">${ICONS.back}</button><div class="game-he-i jc"><div class="game-he-s">${size} \xD7 ${size}</div><div class="game-he-t jc">${ICONS.clock}<span>00:00</span></div></div>${sound_default()}</div>`
-  );
-
-  // src/components/game/components/tile/index.ts
-  var tile_default = ({ v = 0, s = 0, x = 0, y = 0, id }) => (
-    /*html*/
-    `<button id=${id} class="tile jc" tabindex="-1" style="width:${s}%;height:${s}%;left:${x}%;top:${y}%">${v}</button>`
-  );
-
-  // src/components/alert/index.ts
-  var Alert = {
-    interval: null,
-    show({ txt = "", icon = "", yes = "Yes", no = "No", cb, timer = 0 }) {
-      $(".modal .txt").innerHTML = (icon ? `<div class="m-icon jc">${icon}</div>` : "") + txt;
-      addStyle($(".modal #btn1"), { display: yes ? "block" : "none" });
-      addStyle($(".modal #btn2"), { display: no ? "block" : "none" });
-      $(".modal #btn1").textContent = yes;
-      $(".modal #btn2").textContent = no;
-      removeClass($(".modal"), "hide");
-      addClass($(".modal"), "show");
-      if (this.interval) {
-        clearTimeout(this.interval);
-      }
-      if (timer) {
-        this.interval = window.setTimeout(() => {
-          this.hide();
-        }, timer);
-      }
-      this.callback = cb;
-    },
-    hide() {
-      removeClass($(".modal"), "show");
-      addClass($(".modal"), "hide");
-      if (this.interval) {
-        clearTimeout(this.interval);
-      }
-    },
-    isOpen: () => !!$(".modal.show"),
-    render: () => `<div class="modal hide wh" role="dialog" aria-modal="true"><div class="ms wh"></div><div class="mw wh jc"><div class="mc"><div class="jc txt"></div><div class="mb jc"><button id="btn1"></button><button id="btn2"></button></div></div></div></div>`,
-    events() {
-      $$(".modal button").forEach(
-        (btn) => $on(btn, "click", (e) => {
-          this.hide();
-          const cb = this.callback;
-          this.callback = void 0;
-          cb && cb(e.currentTarget.id === "btn1");
-        })
-      );
-    }
-  };
-  var alert_default = Alert;
-
-  // src/components/game/solvePuzzle.ts
-  var seq = [];
-  var blnkx = 0;
-  var blnky = 0;
-  var hgh = 0;
-  var wid = 0;
-  var posit = [];
-  var siz = 0;
-  var domove = (m = 0) => {
-    const d = blnkx + blnky * wid;
-    if (m === 0) {
-      posit[d] = posit[d - 1];
-      posit[d - 1] = siz;
-      blnkx--;
-    } else if (m === 1) {
-      posit[d] = posit[d - wid];
-      posit[d - wid] = siz;
-      blnky--;
-    } else if (m === 2) {
-      posit[d] = posit[d + wid];
-      posit[d + wid] = siz;
-      blnky++;
-    } else if (m === 3) {
-      posit[d] = posit[d + 1];
-      posit[d + 1] = siz;
-      blnkx++;
-    }
-  };
-  var push = (positions = []) => {
-    for (let i = 0; i < positions.length; i++) {
-      const c = positions[i];
-      if (seq.length && seq[seq.length - 1] + c === 3) seq.length--;
-      else seq[seq.length] = c;
-      domove(c);
-    }
-  };
-  var movepiece = (p = 0, y = 0, x = 0) => {
-    let c = -1;
-    let j = 0;
-    let i = 0;
-    for (i = 0; i < hgh; i++) {
-      for (j = 0; j < wid; j++) {
-        c++;
-        if (posit[c] === p) break;
-      }
-      if (posit[c] === p) break;
-    }
-    if (j < x && blnky == y) push([2]);
-    while (j > x) {
-      if (blnky === i && blnkx > j) {
-        if (i === hgh - 1) push([1]);
-        else push([2]);
-      }
-      while (blnkx >= j) push([0]);
-      while (blnkx < j - 1) push([3]);
-      while (blnky < i) push([2]);
-      while (blnky > i) push([1]);
-      push([3]);
-      j--;
-    }
-    while (j < x) {
-      if (blnky === i && blnkx < j) {
-        if (i === hgh - 1) push([1]);
-        else push([2]);
-      }
-      while (blnkx <= j) push([3]);
-      while (blnkx > j + 1) push([0]);
-      while (blnky < i) push([2]);
-      while (blnky > i) push([1]);
-      push([0]);
-      j++;
-    }
-    while (i > y) {
-      if (y < i - 1) {
-        while (blnky < i - 1) push([2]);
-        if (blnkx === j) push([j == wid - 1 ? 0 : 3]);
-        while (blnky > i - 1) push([1]);
-        while (blnkx < j) push([3]);
-        while (blnkx > j) push([0]);
-        push([2]);
-      } else {
-        if (j !== wid - 1) {
-          if (blnky === i) push([2]);
-          while (blnkx < j + 1) push([3]);
-          while (blnkx > j + 1) push([0]);
-          while (blnky > i - 1) push([1]);
-          while (blnky < i - 1) push([2]);
-          push([0, 2]);
-        } else {
-          if (blnky < i && blnkx == j) {
-            while (blnky < i) push([2]);
-          } else {
-            while (blnky > i + 1) push([1]);
-            while (blnky < i + 1) push([2]);
-            while (blnkx < j) push([3]);
-            while (blnkx > j) push([0]);
-            push([1, 1, 0, 2, 3, 2, 0, 1, 1, 3, 2]);
-          }
-        }
-      }
-      i--;
-    }
-    while (i < y) {
-      if (blnkx === j && blnky < i) {
-        if (j === wid - 1) push([0]);
-        else push([3]);
-      }
-      while (blnky > i + 1) push([1]);
-      while (blnky < i + 1) push([2]);
-      while (blnkx < j) push([3]);
-      while (blnkx > j) push([0]);
-      push([1]);
-      i++;
-    }
-  };
-  var getStepsSolvePuzzle = (totalSize = 15, posXEmpty = 0, posYEmpty = 0, Oposit = [], size = 0) => {
-    posit = JSON.parse(JSON.stringify(Oposit));
-    blnkx = posXEmpty;
-    blnky = posYEmpty;
-    hgh = size;
-    wid = size;
-    siz = totalSize;
-    seq.length = 0;
-    const back = [];
-    for (let i = 0; i <= siz; i++) back[i] = posit[i];
-    back[siz + 1] = blnkx;
-    back[siz + 2] = blnky;
-    let rr = 0;
-    for (let r = 0; r < hgh - 2; r++) {
-      for (let c = 0; c < wid; c++) movepiece(rr + c, r, c);
-      rr += wid;
-    }
-    for (let c = 0; c < wid - 2; c++) {
-      movepiece(rr, hgh - 2, c);
-      if (blnkx === c) push([3]);
-      if (posit[rr + wid] !== rr + wid) {
-        movepiece(rr + wid, hgh - 1, c + 1);
-        if (blnky !== hgh - 1) {
-          if (blnkx === c + 1) push([3]);
-          push([2]);
-        }
-        while (blnkx > c + 2) push([0]);
-        push([0, 0, 1, 3, 2, 3, 1, 0, 0, 2, 3]);
-      }
-      rr++;
-    }
-    if (blnkx < wid - 1) push([3]);
-    if (blnky < hgh - 1) push([2]);
-    rr = siz - wid - 1;
-    if (posit[rr] === rr + 1) push([1, 0, 2, 3]);
-    if (posit[rr] === rr + wid) push([0, 1, 3, 2]);
-    for (let i = 0; i <= siz; i++) posit[i] = back[i];
-    blnkx = back[siz + 1];
-    blnky = back[siz + 2];
-    return seq;
-  };
-  var solvePuzzle_default = getStepsSolvePuzzle;
-
-  // src/components/game/mixBoard.ts
-  var blnkx2 = 0;
-  var blnky2 = 0;
-  var fillTwo = (siz2 = 15, posit2 = [], wid2 = 4, hgh2 = 4) => {
-    let s1 = -1;
-    let s2 = -1;
-    for (let i = 0; i <= siz2; i++) {
-      if (posit2[i] === -1) {
-        if (s1 < 0) {
-          s1 = i;
-          posit2[s1] = siz2 - 1;
-        } else {
-          s2 = i;
-          posit2[s2] = siz2 - 2;
-          break;
+      var blank = s[s.length - 1], nbs = neighbours(blank, nn);
+      for (var j = 0; j < nbs.length; j++) {
+        var nb = nbs[j]; if (frozen[nb]) continue;
+        var ns = s.slice();
+        for (var i = 0; i < k; i++) if (ns[i] === nb) ns[i] = blank;
+        ns[ns.length - 1] = nb;
+        var ng = gc + 1, nk = key(ns);
+        if (ng < (gScore.has(nk) ? gScore.get(nk) : Infinity)) {
+          gScore.set(nk, ng); came.set(nk, [s, nb]); push([ng + h(ns), ng, ns]);
         }
       }
     }
-    let c = 0;
-    for (let i = 1; i <= siz2; i++) {
-      for (let j = 0; j < i; j++) {
-        if (posit2[j] > posit2[i]) c++;
-      }
+    return null;
+  }
+  function solveBoard(start, nn) {
+    var b = start.slice(), out = [], frozen = new Array(nn * nn).fill(false);
+    function apply(tilePos) {
+      var blank = b.indexOf(0);
+      b[blank] = b[tilePos]; b[tilePos] = 0; out.push(tilePos);
     }
-    c += wid2 - 1 - blnkx2 + (hgh2 - 1) - blnky2;
-    if (c & 1) {
-      posit2[s1] = siz2 - 2;
-      posit2[s2] = siz2 - 1;
+    function place(values, goals) {
+      var tiles = values.map(function (v) { return b.indexOf(v); });
+      tiles.push(b.indexOf(0));
+      var ms = astar(nn, frozen, tiles, goals);
+      if (!ms) return false;
+      ms.forEach(apply);
+      goals.forEach(function (g) { frozen[g] = true; });
+      return true;
     }
-    return posit2.filter((v) => v !== void 0);
-  };
-  var mixBoard = (siz2 = 15, hgh2 = 4, wid2 = 4, posit2 = []) => {
-    let i = 0;
-    let j = 0;
-    let c = 0;
-    const pcs = [];
-    for (i = 0; i <= siz2; i++) pcs[i] = i;
-    pcs[siz2 - 1] = -1;
-    pcs[siz2 - 2] = -1;
-    for (i = 0; i < hgh2; i++) {
-      for (j = 0; j < wid2; j++) {
-        const k = Math.floor(Math.random() * pcs.length);
-        posit2[c] = pcs[k];
-        if (pcs[k] === siz2) {
-          blnkx2 = j;
-          blnky2 = i;
-        }
-        pcs[k] = pcs[pcs.length - 1];
-        pcs.length--;
-        c++;
-      }
+    var r, c;
+    for (r = 0; r < nn - 2; r++) {
+      for (c = 0; c < nn - 2; c++) if (!place([r * nn + c + 1], [r * nn + c])) return null;
+      if (!place([r * nn + nn - 1, r * nn + nn], [r * nn + nn - 2, r * nn + nn - 1])) return null;
     }
-    posit2 = fillTwo(siz2, posit2, wid2, hgh2);
-    return posit2;
-  };
-  var mixBoard_default = mixBoard;
-
-  // src/components/game/helpers.ts
-  var SIZE_TILE = 0;
-  var GRID = [];
-  var SIZE_LEVEL = 0;
-  var GAME_STARTED = false;
-  var SCREEN_ACTIVE = false;
-  var TIMER_ELEMET;
-  var TOTAL_HELP_ELEMENT;
-  var INTERVAL_CHRONOMETER = null;
-  var CHRONOMETER_PAUSED = false;
-  var TIMER = { m: 0, s: 0 };
-  var LEVEL_COMPLETED = false;
-  var INTERVAL_SOLVE;
-  var IS_SOLVING = false;
-  var TOTAL_HELP = 0;
-  var STEPS_SOLVE_PUZZLE = [];
-  var COUNTER_SOLVE = 0;
-  var CLICK_TILE = false;
-  var GLOBAL_EVENTS = false;
-  var DIRECTIONS_TO_MOVE = [
-    { r: 0, c: -1 },
-    { r: 1, c: 0 },
-    { r: 0, c: 1 },
-    { r: -1, c: 0 }
-  ];
-  var calculatePosition = (col = 0, row = 0) => ({
-    x: SIZE_TILE * col,
-    y: SIZE_TILE * row
-  });
-  var getTiles = () => fillArray(SIZE_LEVEL).map(
-    (r) => fillArray(SIZE_LEVEL).map((c) => {
-      const value = c + 1 + r * SIZE_LEVEL;
-      const number = value !== SIZE_LEVEL ** 2 ? value : 0;
-      const { x, y } = calculatePosition(c, r);
-      const id = `ti-${generateUUID()}`;
-      return { v: number, s: SIZE_TILE, x, y, id };
-    })
-  );
-  var createLevel = () => {
-    SIZE_TILE = 100 / SIZE_LEVEL;
-    GRID = getTiles();
-    const newTiles = GRID.map((f) => f.map((t) => t.v !== 0 ? tile_default(t) : "")).flat().join("");
-    setHtml($(".grid"), newTiles);
-  };
-  var renderTilesPosition = () => {
-    for (let r = 0; r < SIZE_LEVEL; r++) {
-      for (let c = 0; c < SIZE_LEVEL; c++) {
-        const { x, y } = calculatePosition(c, r);
-        GRID[r][c].x = x;
-        GRID[r][c].y = y;
-        addStyle(document.getElementById(GRID[r][c].id), {
-          left: `${x}%`,
-          top: `${y}%`
-        });
-      }
+    for (c = 0; c < nn - 3; c++) {
+      if (!place([(nn - 2) * nn + c + 1, (nn - 1) * nn + c + 1], [(nn - 2) * nn + c, (nn - 1) * nn + c])) return null;
     }
-  };
-  var swapValues = (origin = { r: 0, c: 0 }, destinity = { r: 0, c: 0 }) => {
-    const titleChange = GRID[origin.r][origin.c];
-    const titleEmpty = GRID[destinity.r][destinity.c];
-    const tileChangeID = titleChange.id;
-    const tileChangeValue = titleChange.v;
-    const tileEmptyID = titleEmpty.id;
-    const tileEmptyValue = titleEmpty.v;
-    GRID[destinity.r][destinity.c].id = tileChangeID;
-    GRID[destinity.r][destinity.c].v = tileChangeValue;
-    GRID[origin.r][origin.c].id = tileEmptyID;
-    GRID[origin.r][origin.c].v = tileEmptyValue;
-    PlaySound("shot");
-  };
-  var shuffleTiles = () => {
-    const size = SIZE_LEVEL ** 2;
-    const posit2 = fillArray(size);
-    const orgData = mixBoard_default(size - 1, size, size, posit2);
-    const base = orgData.map((v) => v + 1 === size ? 0 : v + 1);
-    const shuffle = base.map((v) => [v, getCellIDByValue(v).id]);
-    const tmpMatriz = [];
-    for (let i = 0; i < size; i += SIZE_LEVEL) {
-      tmpMatriz.push(shuffle.slice(i, i + SIZE_LEVEL));
-    }
-    for (let r = 0; r < SIZE_LEVEL; r++) {
-      for (let c = 0; c < SIZE_LEVEL; c++) {
-        const [value, id] = tmpMatriz[r][c];
-        GRID[r][c].v = value;
-        GRID[r][c].id = id;
-      }
-    }
-    renderTilesPosition();
-  };
-  var getRowCol = (id = "") => {
-    for (let r = 0; r < SIZE_LEVEL; r++) {
-      for (let c = 0; c < SIZE_LEVEL; c++) {
-        if (GRID[r][c].id === id) {
-          return { r, c };
-        }
-      }
-    }
-    return { r: 0, c: 0 };
-  };
-  var getCellIDByValue = (value = 0) => {
-    for (let r = 0; r < SIZE_LEVEL; r++) {
-      for (let c = 0; c < SIZE_LEVEL; c++) {
-        if (GRID[r][c].v === value) {
-          return { r, c, id: GRID[r][c].id };
-        }
-      }
-    }
-    return { r: 0, c: 0, id: "" };
-  };
-  var rowColumnWithinBoard = (r = 0, c = 0) => r >= 0 && r < SIZE_LEVEL && c >= 0 && c < SIZE_LEVEL;
-  var validateMoveTile = (r = 0, c = 0) => {
-    let tilesToMove = [];
-    let emptySpace = false;
-    let direction = -1;
-    for (let i = 0; i < DIRECTIONS_TO_MOVE.length; i++) {
-      const { r: rI, c: cI } = DIRECTIONS_TO_MOVE[i];
-      const posibleTiles = [];
-      let newRow = r;
-      let newCol = c;
-      do {
-        newRow += rI;
-        newCol += cI;
-        if (rowColumnWithinBoard(newRow, newCol)) {
-          if (GRID[newRow][newCol].v === 0) {
-            emptySpace = true;
-            break;
-          } else {
-            posibleTiles.push({ r: newRow, c: newCol });
-          }
-        } else {
-          break;
-        }
-      } while (1);
-      if (emptySpace) {
-        direction = i;
-        tilesToMove = posibleTiles;
-        tilesToMove.unshift({ r, c });
-        break;
-      }
-    }
-    return { direction, tilesToMove };
-  };
-  var validateOrderedTiles = () => {
-    const flatArray = GRID.flat();
-    const sizeTotal = SIZE_LEVEL ** 2;
-    const lastTileValue = flatArray[sizeTotal - 1].v;
-    let total = 0;
-    for (let i = 0; i < flatArray.length; i++) {
-      if (flatArray[i].v === i + 1) {
-        total++;
-      } else {
-        break;
-      }
-    }
-    return total + 1 === sizeTotal && lastTileValue === 0;
-  };
-  var saveTimeSolveLevel = () => {
-    const cacheKey = `t-${SIZE_LEVEL}`;
-    const currentTime = getValueFromCache(cacheKey, {
-      m: -1,
-      s: -1
-    });
-    const hasTime = currentTime.m >= 0 || currentTime.s >= 0;
-    const isRecord = !hasTime || timeToseconds(TIMER) < timeToseconds(currentTime);
-    if (isRecord) {
-      savePropierties(cacheKey, __spreadValues({}, TIMER));
-    }
-    return { isRecord, hadTime: hasTime, best: currentTime };
-  };
-  var afterAlert = (playAgain) => {
-    if (playAgain) {
-      startGame();
-    } else {
-      leaveGame();
-    }
-  };
-  var levelSolvedByPlayer = () => {
-    stopChronometer();
-    const { isRecord, hadTime, best } = saveTimeSolveLevel();
-    showMessage(isRecord, hadTime, best);
-  };
-  var showMessage = async (isRecord = false, hadTime = false, best = { m: 0, s: 0 }) => {
-    LEVEL_COMPLETED = true;
-    await delay(500);
-    if (!SCREEN_ACTIVE) return;
-    let data = {
-      icon: ICONS.trophy,
-      txt: `<h4>Excellent!</h4><p>You sorted the ${SIZE_LEVEL} \xD7 ${SIZE_LEVEL} board in <b>${showIntervalValue(
-        TIMER
-      )}</b>.</p><p>${isRecord && hadTime ? "That's a new best time!" : hadTime ? `Your best time is ${showIntervalValue(best)}.` : ""} Play again?</p>`
-    };
-    if (IS_SOLVING) {
-      data = {
-        icon: ICONS.robot,
-        txt: "<h4>Solved by the robot!</h4><p>This one doesn't count as your own win. Want to give it another shot?</p>"
-      };
-    }
-    alert_default.show(__spreadProps(__spreadValues({}, data), { no: "Levels", yes: "Play again", cb: afterAlert }));
-    PlaySound("gameOver");
-  };
-  var showErroMessage = () => {
-    alert_default.show({
-      icon: ICONS.sad,
-      txt: "<h4>No solution found</h4><p>Sorry, I couldn't find a solution for this board. Do you want to try again?</p>",
-      no: "Levels",
-      yes: "Try again",
-      cb: afterAlert
-    });
-    PlaySound("blocked");
-  };
-  var clickOnTile = (id = "") => {
-    if (!GAME_STARTED || LEVEL_COMPLETED || IS_SOLVING) return;
-    const { r, c } = getRowCol(id);
-    const { direction, tilesToMove } = validateMoveTile(r, c);
-    if (direction >= 0) {
-      for (let i = tilesToMove.length - 1; i >= 0; i--) {
-        const newRow = tilesToMove[i].r + DIRECTIONS_TO_MOVE[direction].r;
-        const newCol = tilesToMove[i].c + DIRECTIONS_TO_MOVE[direction].c;
-        swapValues(
-          { r: tilesToMove[i].r, c: tilesToMove[i].c },
-          { r: newRow, c: newCol }
-        );
-      }
-      renderTilesPosition();
-      if (validateOrderedTiles()) {
-        levelSolvedByPlayer();
-      }
-      CLICK_TILE = true;
-    }
-  };
-  var stopChronometer = () => {
-    if (INTERVAL_CHRONOMETER) {
-      clearInterval(INTERVAL_CHRONOMETER);
-      INTERVAL_CHRONOMETER = null;
-    }
-  };
-  var startChronometer = () => {
-    stopChronometer();
-    CHRONOMETER_PAUSED = false;
-    TIMER_ELEMET.textContent = showIntervalValue(TIMER);
-    INTERVAL_CHRONOMETER = window.setInterval(() => {
-      TIMER.s++;
-      if (TIMER.s === 60) {
-        TIMER.s = 0;
-        TIMER.m++;
-        if (TIMER.m === 60) {
-          stopChronometer();
-        }
-      }
-      TIMER_ELEMET.textContent = showIntervalValue(TIMER);
-    }, 1e3);
-  };
-  var showTotalHelp = () => {
-    TOTAL_HELP_ELEMENT.textContent = `${TOTAL_HELP}`;
-  };
-  var stopAutoSolve = () => {
-    if (INTERVAL_SOLVE) {
-      clearInterval(INTERVAL_SOLVE);
-      INTERVAL_SOLVE = void 0;
-    }
-    removeClass($(".game"), "fast");
-  };
-  var startGame = () => {
-    stopAutoSolve();
-    TOTAL_HELP = NUMBER_HELP_PER_LEVEL[SIZE_LEVEL];
-    IS_SOLVING = false;
-    LEVEL_COMPLETED = false;
-    CLICK_TILE = false;
-    COUNTER_SOLVE = 0;
-    TIMER = { m: 0, s: 0 };
-    STEPS_SOLVE_PUZZLE = [];
-    showTotalHelp();
-    changeStateButtons(false);
-    shuffleTiles();
-    stopChronometer();
-    startChronometer();
-  };
-  var leaveGame = () => {
-    SCREEN_ACTIVE = false;
-    stopAutoSolve();
-    stopChronometer();
-    Screen_default();
-  };
-  var automaticMovementSolvePuzzle = (counter = 0, order = []) => {
-    const movement = order[counter];
-    const { r: xEmpty, c: yEmpty } = getCellIDByValue(0);
-    const directions = [
-      { r: 0, c: -1 },
-      { r: -1, c: 0 },
-      { r: 1, c: 0 },
-      { r: 0, c: 1 }
-    ];
-    const newRow = xEmpty + directions[movement].r;
-    const newCol = yEmpty + directions[movement].c;
-    if (rowColumnWithinBoard(newRow, newCol)) {
-      swapValues({ r: newRow, c: newCol }, { r: xEmpty, c: yEmpty });
-      renderTilesPosition();
-    } else {
-      $("#help").disabled = true;
-      stopAutoSolve();
-      stopChronometer();
-    }
-  };
-  var changeStateButtons = (isDisabled = false) => {
-    $$(".game-fo-o button").forEach((button) => {
-      button.disabled = isDisabled;
-    });
-  };
-  var getSolvePuzzleValues = () => {
-    const { r: x, c: y } = getCellIDByValue(0);
-    const size = SIZE_LEVEL ** 2;
-    const posit2 = GRID.flat().map((v) => v.v === 0 ? size - 1 : v.v - 1);
-    return solvePuzzle_default(size - 1, y, x, posit2, SIZE_LEVEL).slice();
-  };
-  var solvePuzzle = () => {
-    IS_SOLVING = true;
-    changeStateButtons(true);
-    STEPS_SOLVE_PUZZLE = getSolvePuzzleValues();
-    const total = STEPS_SOLVE_PUZZLE.length;
-    const speed = Math.max(20, Math.min(100, 15e3 / Math.max(1, total)));
-    const movesPerTick = Math.max(1, Math.round(total * speed / 15e3));
-    if (speed < 90) {
-      const game = $(".game");
-      game.style.setProperty("--td", `${Math.round(speed * 0.85)}ms`);
-      addClass(game, "fast");
-    }
-    let counter = 0;
-    INTERVAL_SOLVE = window.setInterval(() => {
-      if (document.hidden) return;
-      if (counter < total) {
-        for (let i = 0; i < movesPerTick && counter < total; i++) {
-          automaticMovementSolvePuzzle(counter, STEPS_SOLVE_PUZZLE);
-          counter++;
-        }
-      } else {
-        stopAutoSolve();
-        if (validateOrderedTiles()) {
-          showMessage();
-        } else {
-          showErroMessage();
-        }
-      }
-    }, speed);
-  };
-  var useHelp = () => {
-    if (TOTAL_HELP <= 0 || LEVEL_COMPLETED || IS_SOLVING) return;
-    TOTAL_HELP--;
-    showTotalHelp();
-    if (TOTAL_HELP === 0) {
-      $("#help").disabled = true;
-    }
-    if (STEPS_SOLVE_PUZZLE.length === 0 || CLICK_TILE) {
-      COUNTER_SOLVE = 0;
-      STEPS_SOLVE_PUZZLE = getSolvePuzzleValues();
-      CLICK_TILE = false;
-    } else {
-      COUNTER_SOLVE++;
-    }
-    if (STEPS_SOLVE_PUZZLE.length > 0) {
-      if (COUNTER_SOLVE < STEPS_SOLVE_PUZZLE.length) {
-        automaticMovementSolvePuzzle(COUNTER_SOLVE, STEPS_SOLVE_PUZZLE);
-        if (validateOrderedTiles()) {
-          levelSolvedByPlayer();
-        }
-      }
-    } else {
-      showErroMessage();
-    }
-  };
-  var onKeyDown = (e) => {
-    if (!SCREEN_ACTIVE || alert_default.isOpen()) return;
-    const keys = {
-      ArrowLeft: [0, 1],
-      ArrowRight: [0, -1],
-      ArrowUp: [1, 0],
-      ArrowDown: [-1, 0]
-    };
-    const k = keys[e.key];
-    if (!k) return;
-    e.preventDefault();
-    if (!GAME_STARTED) return;
-    const { r, c } = getCellIDByValue(0);
-    const nr = r + k[0];
-    const nc = c + k[1];
-    if (rowColumnWithinBoard(nr, nc)) {
-      clickOnTile(GRID[nr][nc].id);
-    }
-  };
-  var onVisibilityChange = () => {
-    if (!SCREEN_ACTIVE) return;
-    if (document.hidden) {
-      if (INTERVAL_CHRONOMETER) {
-        stopChronometer();
-        CHRONOMETER_PAUSED = true;
-      }
-    } else if (CHRONOMETER_PAUSED && !LEVEL_COMPLETED) {
-      CHRONOMETER_PAUSED = false;
-      if (GAME_STARTED && !IS_SOLVING) startChronometer();
-    }
-  };
-  var initComponent = (size = 3) => {
-    SIZE_LEVEL = size;
-    TIMER_ELEMET = $(".game-he-t span");
-    TOTAL_HELP_ELEMENT = $("#help span");
-    GAME_STARTED = false;
-    SCREEN_ACTIVE = true;
-    LEVEL_COMPLETED = false;
-    IS_SOLVING = false;
-    CHRONOMETER_PAUSED = false;
-    createLevel();
-    if (!GLOBAL_EVENTS) {
-      GLOBAL_EVENTS = true;
-      $on(window, "keydown", onKeyDown);
-      $on(document, "visibilitychange", onVisibilityChange);
-    }
-    $on($(".grid"), "pointerdown", (e) => {
-      if (e.button > 0) return;
-      const tile = e.target.closest(".tile");
-      if (tile) {
-        e.preventDefault();
-        clickOnTile(tile.id);
-      }
-    });
-    eventButton((action) => {
-      if (action === "start") {
-        GAME_STARTED = true;
-        addClass($(".game-fo"), "s");
-        layout();
-        startGame();
-      }
-      if (action === "restart") {
-        startGame();
-      }
-      if (action === "help") {
-        useHelp();
-      }
-      if (action === "solve") {
-        stopChronometer();
-        solvePuzzle();
-      }
-      if (action === "lobby") {
-        leaveGame();
-      }
-      if (action === "sounds") {
-        toogleSounds($("#sounds"));
-      }
-    });
-    alert_default.events();
-  };
-
-  // src/components/game/index.ts
-  var Game = ({ s = 3 }) => {
-    const render = (
-      /*html*/
-      `<div class="game wh si-${s}" data-size="${s}"><div class="game-p">${header_default(
-        s
-      )}${footer_default()}</div><div class="game-bw">${grid_default()}</div>${alert_default.render()}</div>`
-    );
-    setHtml($(`#${CONTAINER}`), render);
-    layout();
-    initComponent(s);
-  };
-  var game_default = Game;
-
-  // src/components/lobby/components/nav/index.ts
-  var nav_default = () => (
-    /*html*/
-    `<div class="game-nav jc"><button id="about" class="rb jc" aria-label="How to play" title="How to play">${ICONS.info}</button><div class="game-nav-logo jc"><span>Number Sort</span></div>${sound_default()}</div>`
-  );
-
-  // src/components/lobby/helpers.ts
-  var otherLevelsEnabled = () => {
-    const time = getValueFromCache(
-      `t-${LEVEL_ENABLES_OTHER_LEVELS}`,
-      { m: -1, s: -1 }
-    );
-    return time.m >= 0 || time.s >= 0;
-  };
-  var helpers_default = () => {
-    const enabledOtherLevels = otherLevelsEnabled();
-    return fillArray(TOTAL_LEVELS).map((v) => {
-      const size = v + 3;
-      const time = getValueFromCache(`t-${size}`, {
-        m: -1,
-        s: -1
+    // final 2x3 block, full BFS
+    var cells = [];
+    for (c = nn - 3; c < nn; c++) cells.push((nn - 2) * nn + c);
+    for (c = nn - 3; c < nn; c++) cells.push((nn - 1) * nn + c);
+    var startKey = cells.map(function (i) { return b[i]; }).join(',');
+    var goalVals = [];
+    for (c = nn - 3; c < nn; c++) goalVals.push((nn - 2) * nn + c + 1);
+    for (c = nn - 3; c < nn - 1; c++) goalVals.push((nn - 1) * nn + c + 1);
+    goalVals.push(0);
+    var goalKey = goalVals.join(',');
+    var idx = {}; cells.forEach(function (cell, i) { idx[cell] = i; });
+    var queue = [cells.map(function (i) { return b[i]; })], seen = new Map();
+    seen.set(startKey, null);
+    while (queue.length) {
+      var s = queue.shift(), sk = s.join(',');
+      if (sk === goalKey) break;
+      var blankCell = cells[s.indexOf(0)];
+      neighbours(blankCell, nn).forEach(function (nb) {
+        if (!(nb in idx)) return;
+        var ns = s.slice(), i = s.indexOf(0), j = idx[nb];
+        ns[i] = ns[j]; ns[j] = 0;
+        var nk = ns.join(',');
+        if (!seen.has(nk)) { seen.set(nk, [sk, nb]); queue.push(ns); }
       });
-      const isDisabled = size <= LEVEL_ENABLES_OTHER_LEVELS ? false : !enabledOtherLevels;
-      const hasTime = time.m >= 0 || time.s >= 0;
-      const renderTimerOrLabel = hasTime ? `<div class="lobby-t jc">${ICONS.clock}<span>${showIntervalValue(
-        time
-      )}</span></div>` : isDisabled ? `<div class="lobby-m lock jc">${ICONS.lock}<span>Locked</span></div>` : `<div class="lobby-m">Play now</div>`;
-      return (
-        /*html*/
-        `<button id="level-${size}" class="button lobby-o jc" ${isDisabled ? "disabled" : ""} aria-label="${size} by ${size} board"><span class="lobby-s">${size} \xD7 ${size}</span>${renderTimerOrLabel}</button>`
-      );
-    }).join("");
-  };
-
-  // src/components/lobby/index.ts
-  var N = LEVEL_ENABLES_OTHER_LEVELS;
-  var showHowToPlay = () => alert_default.show({
-    icon: ICONS.info,
-    txt: `<h4>How to play</h4><ul><li>Slide the tiles into the empty space until the numbers are in order, left to right and top to bottom, with the gap in the bottom-right corner.</li><li>Click or tap a tile in the same row or column as the gap to slide it (and every tile in between). Arrow keys work too.</li><li>Stuck? <b>Hint</b> plays the next move of the solution, <b>Solve</b> lets the robot finish the board.</li><li>Solve the ${N} \xD7 ${N} board to unlock the bigger ones, up to 13 \xD7 13.</li></ul>`,
-    yes: "Got it",
-    no: ""
-  });
-  var lobby_default = () => {
-    const note = otherLevelsEnabled() ? "Beat your best time on every board!" : `Solve the ${N} \xD7 ${N} board to unlock the bigger ones`;
-    const render = (
-      /*html*/
-      `<div class="lobby wh">${nav_default()}<div class="lobby-b"><div class="lobby-g">${helpers_default()}</div></div><div class="lobby-n">${note}</div>${alert_default.render()}</div>`
-    );
-    setHtml($(`#${CONTAINER}`), render);
-    eventButton((action) => {
-      if (action.includes("level-")) {
-        const size = +action.split("-")[1];
-        Screen_default("Game", { s: size });
-      }
-      if (action === "about") {
-        showHowToPlay();
-      }
-      if (action === "sounds") {
-        toogleSounds($("#sounds"));
-      }
-    });
-    alert_default.events();
-  };
-
-  // src/Screen.ts
-  var Handler = { Game: game_default, Lobby: lobby_default };
-  var Screen_default = (screen = "Lobby", params = {}) => Handler[screen](params);
-
-  // src/index.ts
-  setHtml($(`#${ROOT}`), container_default());
-  Screen_default();
-  $on(document, "contextmenu", (event) => event.preventDefault());
-  window.addEventListener("resize", resize_screen_default);
-  window.addEventListener("orientationchange", () => setTimeout(layout, 150));
-  layout();
-  $on(window, "click", (e) => {
-    var _a, _b;
-    const target = (_b = (_a = e.target) == null ? void 0 : _a.closest) == null ? void 0 : _b.call(_a, "a, button");
-    if (target && !target.classList.contains("tile")) {
-      PlaySound("click");
     }
+    if (!seen.has(goalKey)) return null;
+    var tail = [], nodeKey = goalKey;
+    while (seen.get(nodeKey)) { var rec = seen.get(nodeKey); tail.push(rec[1]); nodeKey = rec[0]; }
+    tail.reverse().forEach(apply);
+    return isSolved(b) ? out : null;
+  }
+
+  /* ---------- rendering ---------- */
+  var boardEl = $('board');
+  function tileColor(v) {
+    var row = Math.floor((v - 1) / n);
+    return 'hsl(' + ROW_HUES[row % ROW_HUES.length] + ' 72% 52%)';
+  }
+  function buildBoard() {
+    boardEl.innerHTML = ''; tileEls = {};
+    boardEl.style.setProperty('--n', n);
+    var cell = 100 / n;
+    for (var i = 0; i < n * n; i++) {
+      var d = document.createElement('div');
+      d.className = 'cell';
+      d.style.width = cell + '%'; d.style.height = cell + '%';
+      d.style.left = (i % n) * cell + '%'; d.style.top = Math.floor(i / n) * cell + '%';
+      d.textContent = (MODES[mode].ghost || peekOn) && i < n * n - 1 ? String(i + 1) : '';
+      boardEl.appendChild(d);
+    }
+    for (var v = 1; v < n * n; v++) {
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'tile p' + (Math.floor((v - 1) / n) % 6);
+      t.style.width = 'calc(' + cell + '% - 4px)';
+      t.style.height = 'calc(' + cell + '% - 4px)';
+      t.style.backgroundColor = tileColor(v);
+      t.innerHTML = '<span>' + v + '</span><span class="tick" aria-hidden="true">✓</span>';
+      t.dataset.value = v;
+      (function (val) { t.addEventListener('click', function () { onTileTap(val); }); })(v);
+      tileEls[v] = t;
+      boardEl.appendChild(t);
+    }
+    render();
+  }
+  function render() {
+    var cell = 100 / n;
+    for (var i = 0; i < board.length; i++) {
+      var v = board[i]; if (!v) continue;
+      var el = tileEls[v]; if (!el) continue;
+      el.style.transform = 'translate(calc(' + (i % n) * 100 + '% + 2px), calc(' + Math.floor(i / n) * 100 + '% + 2px))';
+      el.classList.toggle('home', v === i + 1);
+      el.setAttribute('aria-label', 'Tile ' + v + (v === i + 1 ? ', home' : ''));
+    }
+    var home = homeCount(board), pct = Math.round(home / (n * n - 1) * 100);
+    $('stat-size').textContent = n + '×' + n;
+    $('stat-moves').textContent = moves;
+    $('stat-home').textContent = pct + '%';
+    $('stat-hints').textContent = hintsLeft === Infinity ? '∞' : hintsLeft;
+    $('btn-undo').disabled = !undoStack.length || !!robotTimer;
+    $('btn-hint').disabled = hintsLeft <= 0 || !!robotTimer || finished;
+    $('btn-robot').textContent = robotTimer ? '■ Stop robot' : '🤖 Robot';
+    $('btn-peek').disabled = !MODES[mode].peek;
+  }
+  function fmtTime(sec) {
+    sec = Math.floor(sec);
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function log(msg) { $('log').textContent = msg; }
+  var bannerTimer = null;
+  function banner(msg) {
+    var b = $('banner'); b.textContent = msg; b.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { b.classList.add('hidden'); }, 1600);
+  }
+
+  /* ---------- timer ---------- */
+  function nowSec() { return elapsed + (timerOn && !paused ? (Date.now() - startedAt) / 1000 : 0); }
+  function startTimer() {
+    if (timerOn) return;
+    timerOn = true; startedAt = Date.now();
+    tickTimer = setInterval(function () { $('stat-time').textContent = fmtTime(nowSec()); }, 250);
+  }
+  function freezeTimer() { elapsed = nowSec(); timerOn = false; clearInterval(tickTimer); $('stat-time').textContent = fmtTime(elapsed); }
+
+  /* ---------- moves ---------- */
+  function saveGame() {
+    if (!playing || finished) return;
+    store.set('save', { n: n, mode: mode, board: board, moves: moves, elapsed: Math.round(nowSec()), hintsLeft: hintsLeft === Infinity ? -1 : hintsLeft, assisted: assisted });
+    refreshContinue();
+  }
+  function doSlide(tilePos, opts) {
+    opts = opts || {};
+    var blank = board.indexOf(0);
+    if (Math.abs(Math.floor(tilePos / n) - Math.floor(blank / n)) + Math.abs(tilePos % n - blank % n) !== 1) return false;
+    var v = board[tilePos];
+    board[blank] = v; board[tilePos] = 0;
+    if (!opts.undoing) moves++;
+    solutionCache = null;
+    render();
+    if (!opts.silent) sndSlide(Math.round(homeCount(board) / (n * n - 1) * 100));
+    return true;
+  }
+  function afterMove() {
+    render(); saveGame();
+    if (isSolved(board)) onSolved();
+  }
+  function onTileTap(v) {
+    if (!playing || paused || finished || robotTimer) return;
+    var pos = board.indexOf(v), blank = board.indexOf(0);
+    var pr = Math.floor(pos / n), pc = pos % n, br = Math.floor(blank / n), bc = blank % n;
+    if (pr !== br && pc !== bc) { sndBad(); log('Tile ' + v + ' is not in the gap\u2019s row or column.'); return; }
+    startTimer();
+    var seg = [];
+    if (pr === br) {
+      var step = pc < bc ? 1 : -1;
+      for (var c = bc - step; ; c -= step) { seg.push(board[pr * n + c]); if (c === pc) break; }
+    } else {
+      var step2 = pr < br ? 1 : -1;
+      for (var r = br - step2; ; r -= step2) { seg.push(board[r * n + pc]); if (r === pr) break; }
+    }
+    seg.forEach(function (val) { doSlide(board.indexOf(val)); });
+    undoStack.push(seg);
+    log('Slid ' + seg.join(', ') + '. ' + homeCount(board) + ' of ' + (n * n - 1) + ' home.');
+    afterMove();
+  }
+  function slideDir(dr, dc) {
+    // slide the tile at blank+(dr,dc) into the gap (it moves -dr,-dc)
+    if (!playing || paused || finished || robotTimer) return;
+    var blank = board.indexOf(0), r = Math.floor(blank / n) + dr, c = blank % n + dc;
+    if (r < 0 || r >= n || c < 0 || c >= n) { sndBad(); return; }
+    startTimer();
+    var v = board[r * n + c];
+    doSlide(r * n + c);
+    undoStack.push([v]);
+    log('Slid ' + v + '. ' + homeCount(board) + ' of ' + (n * n - 1) + ' home.');
+    afterMove();
+  }
+  function undo() {
+    if (!playing || paused || finished || robotTimer || !undoStack.length) return;
+    var seg = undoStack.pop();
+    seg.slice().reverse().forEach(function (v) { doSlide(board.indexOf(v), { undoing: true }); });
+    moves = Math.max(0, moves - seg.length);
+    log('Undid ' + seg.join(', ') + '.');
+    afterMove();
+  }
+  function getSolution() {
+    if (!solutionCache) solutionCache = solveBoard(board, n);
+    return solutionCache;
+  }
+  function hint() {
+    if (!playing || paused || finished || robotTimer || hintsLeft <= 0) return;
+    var sol = getSolution();
+    if (!sol || !sol.length) { log('Already sorted!'); return; }
+    if (hintsLeft !== Infinity) hintsLeft--;
+    assisted = true;
+    startTimer();
+    var pos = sol[0], v = board[pos];
+    var el = tileEls[v];
+    if (el && !reduced) { el.classList.add('hintflash'); setTimeout(function () { el.classList.remove('hintflash'); }, 450); }
+    doSlide(pos);
+    undoStack.push([v]);
+    log('Hint: slid ' + v + ' (' + sol.length + ' solver moves from here). Board is assisted.');
+    afterMove();
+  }
+  function robot() {
+    if (robotTimer) { stopRobot(); log('Robot stopped.'); render(); return; }
+    if (!playing || paused || finished) return;
+    var sol = getSolution();
+    if (!sol || !sol.length) { log('Already sorted!'); return; }
+    assisted = true;
+    startTimer();
+    log('Robot solving in ' + sol.length + ' moves…');
+    var i = 0, perTick = Math.max(1, Math.ceil(sol.length / 240));
+    robotTimer = setInterval(function () {
+      for (var k = 0; k < perTick && i < sol.length; k++, i++) {
+        doSlide(sol[i], { silent: k > 0 });
+        solutionCache = sol.slice(i + 1);
+      }
+      render();
+      if (i >= sol.length) { stopRobot(); afterMove(); }
+    }, reduced ? 30 : 70);
+    render();
+  }
+  function stopRobot() { if (robotTimer) { clearInterval(robotTimer); robotTimer = null; } }
+
+  /* ---------- game flow ---------- */
+  function bestKey() { return 'best:' + mode + ':' + n; }
+  function startGame(nn, md, saved) {
+    stopRobot();
+    n = nn; mode = md; size = nn;
+    store.set('mode', mode); store.set('size', size);
+    if (saved) {
+      board = saved.board.slice(); moves = saved.moves; elapsed = saved.elapsed || 0;
+      hintsLeft = saved.hintsLeft < 0 ? Infinity : saved.hintsLeft;
+      assisted = !!saved.assisted;
+    } else {
+      board = scramble(n, Math.random);
+      moves = 0; elapsed = 0;
+      hintsLeft = MODES[mode].hints;
+      assisted = false;
+    }
+    undoStack = []; solutionCache = null; peekOn = false;
+    playing = true; paused = false; finished = false; timerOn = false;
+    $('start').classList.add('hidden');
+    $('overlay').classList.add('hidden');
+    $('play').classList.remove('hidden');
+    $('stat-time').textContent = fmtTime(elapsed);
+    buildBoard();
+    log(n + '×' + n + ' ' + MODES[mode].label + ': slide the tiles into order, gap last.' + (assisted ? ' (assisted)' : ''));
+    saveGame();
+  }
+  function onSolved() {
+    finished = true; freezeTimer(); stopRobot();
+    store.del('save'); refreshContinue();
+    sndWin();
+    var secs = Math.round(elapsed);
+    var points = Math.round((n * n * 100 + Math.max(0, 600 - secs) + Math.max(0, 300 - moves)) * MODES[mode].mult);
+    var best = store.get(bestKey(), null), newBest = false, justUnlocked = false;
+    if (!assisted && (!best || secs < best.time || (secs === best.time && moves < best.moves))) {
+      best = { time: secs, moves: moves }; store.set(bestKey(), best); newBest = true;
+    }
+    if (!assisted && n >= 8 && !unlocked) { unlocked = true; store.set('unlocked', true); justUnlocked = true; }
+    banner('Sorted! 🎉');
+    showPanel({
+      eyebrow: n + '×' + n + ' · ' + MODES[mode].label + (assisted ? ' · assisted' : ''),
+      name: assisted ? 'Sorted with help' : 'Perfectly sorted!',
+      text: (justUnlocked ? 'You solved 8×8 yourself — boards 9×9 to 13×13 are now unlocked! ' : '') +
+        (assisted ? 'Hints or the robot helped, so this one does not set a best time or unlock boards.' :
+          newBest ? 'New best time for this board!' : 'Clean solve, no help used.'),
+      stats: [['Time', fmtTime(secs)], ['Moves', moves], ['Points', points],
+              ['Best (' + MODES[mode].label + ' ' + n + '×' + n + ')', best ? fmtTime(best.time) + ' · ' + best.moves + ' moves' : '—']],
+      main: 'Sort again'
+    });
+    buildSizes(); refreshRecord();
+  }
+  function showPanel(o) {
+    $('ov-title').textContent = o.eyebrow;
+    $('ov-name').textContent = o.name;
+    $('ov-text').textContent = o.text;
+    $('ov-main').textContent = o.main;
+    $('ov-stats').innerHTML = o.stats.map(function (s) { return '<dt>' + s[0] + '</dt><dd>' + s[1] + '</dd>'; }).join('');
+    $('overlay').classList.remove('hidden');
+    $('ov-main').focus();
+  }
+  function pauseGame() {
+    if (!playing || finished || paused) return;
+    paused = true; freezeTimer(); stopRobot(); render();
+    showPanel({
+      eyebrow: n + '×' + n + ' · ' + MODES[mode].label, name: 'Paused',
+      text: 'The clock is stopped. ' + homeCount(board) + ' of ' + (n * n - 1) + ' tiles are home.',
+      stats: [['Time', fmtTime(elapsed)], ['Moves', moves], ['Home', Math.round(homeCount(board) / (n * n - 1) * 100) + '%']],
+      main: 'Keep sorting'
+    });
+  }
+  function resumeGame() {
+    $('overlay').classList.add('hidden');
+    if (paused) { paused = false; if (moves > 0) startTimer(); }
+  }
+  function toStart() {
+    stopRobot(); freezeTimer();
+    playing = false; paused = false;
+    saveGameResume();
+    $('overlay').classList.add('hidden');
+    $('play').classList.add('hidden');
+    $('start').classList.remove('hidden');
+    buildSizes(); refreshRecord(); refreshContinue();
+  }
+  function saveGameResume() {
+    if (!finished && board.length) {
+      store.set('save', { n: n, mode: mode, board: board, moves: moves, elapsed: Math.round(nowSec()), hintsLeft: hintsLeft === Infinity ? -1 : hintsLeft, assisted: assisted });
+    }
+  }
+
+  /* ---------- start screen ---------- */
+  function buildSizes() {
+    var wrap = $('sizes'); wrap.innerHTML = '';
+    for (var s = 3; s <= 13; s++) {
+      (function (ss) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var locked = ss > 8 && !unlocked;
+        b.textContent = ss + '×' + ss + (locked ? ' 🔒' : '');
+        b.disabled = locked;
+        b.setAttribute('aria-pressed', ss === size ? 'true' : 'false');
+        b.setAttribute('aria-label', ss + ' by ' + ss + ' board' + (locked ? ', locked: solve 8 by 8 yourself to unlock' : ''));
+        b.addEventListener('click', function () { size = ss; store.set('size', size); buildSizes(); refreshRecord(); });
+        wrap.appendChild(b);
+      })(s);
+    }
+    document.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
+    });
+  }
+  function refreshRecord() {
+    var best = store.get('best:' + mode + ':' + size, null);
+    $('record').textContent = (best
+      ? 'Best ' + MODES[mode].label + ' ' + size + '×' + size + ': ' + fmtTime(best.time) + ' in ' + best.moves + ' moves. '
+      : 'No clean ' + MODES[mode].label + ' ' + size + '×' + size + ' solve yet. ') +
+      (unlocked ? 'Boards up to 13×13 unlocked.' : 'Solve 8×8 yourself to unlock 9×9–13×13.');
+  }
+  function refreshContinue() {
+    var sv = store.get('save', null), btn = $('btn-continue');
+    if (sv && sv.board && !isSolved(sv.board)) {
+      btn.classList.remove('hidden');
+      btn.textContent = 'Continue ' + sv.n + '×' + sv.n + ' ' + MODES[sv.mode].label + ' · ' + sv.moves + ' moves';
+    } else btn.classList.add('hidden');
+  }
+
+  /* ---------- wiring ---------- */
+  document.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.addEventListener('click', function () { mode = b.dataset.mode; store.set('mode', mode); buildSizes(); refreshRecord(); });
   });
+  $('btn-play').addEventListener('click', function () { startGame(size, mode); });
+  $('btn-continue').addEventListener('click', function () {
+    var sv = store.get('save', null);
+    if (sv) startGame(sv.n, sv.mode, sv);
+  });
+  $('btn-pause').addEventListener('click', pauseGame);
+  $('btn-undo').addEventListener('click', undo);
+  $('btn-hint').addEventListener('click', hint);
+  $('btn-robot').addEventListener('click', robot);
+  $('btn-new').addEventListener('click', function () { if (playing && !robotTimer) startGame(n, mode); });
+  $('btn-peek').addEventListener('click', function () {
+    if (!MODES[mode].peek) return;
+    peekOn = !peekOn;
+    buildBoard();
+    log(peekOn ? 'Peek: faint numbers show where each tile belongs.' : 'Peek off.');
+  });
+  function setSound() {
+    $('btn-sound').setAttribute('aria-pressed', muted ? 'false' : 'true');
+    $('btn-sound').setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
+    $('btn-sound').querySelector('.wave').style.opacity = muted ? '0.25' : '1';
+  }
+  $('btn-sound').addEventListener('click', function () { muted = !muted; store.set('muted', muted); setSound(); if (!muted) sndSlide(50); });
+  $('ov-main').addEventListener('click', function () {
+    if (paused) resumeGame();
+    else startGame(n, mode);
+  });
+  $('ov-menu').addEventListener('click', toStart);
+
+  var touchStart = null;
+  boardEl.addEventListener('pointerdown', function (e) { touchStart = { x: e.clientX, y: e.clientY }; });
+  boardEl.addEventListener('pointerup', function (e) {
+    if (!touchStart) return;
+    var dx = e.clientX - touchStart.x, dy = e.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 28) return; // tap handled by tile click
+    // swipe direction = direction tiles slide; tile comes from opposite side of gap
+    if (Math.abs(dx) > Math.abs(dy)) slideDir(0, dx > 0 ? -1 : 1);
+    else slideDir(dy > 0 ? -1 : 1, 0);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'Escape' || k === 'p' || k === 'P') {
+      if (playing && !finished) { paused ? resumeGame() : pauseGame(); e.preventDefault(); }
+      return;
+    }
+    if (k === 'm' || k === 'M') { muted = !muted; store.set('muted', muted); setSound(); return; }
+    if (!playing || paused || finished) return;
+    var dirs = { ArrowLeft: [0, 1], a: [0, 1], A: [0, 1], ArrowRight: [0, -1], d: [0, -1], D: [0, -1],
+                 ArrowUp: [1, 0], w: [1, 0], W: [1, 0], ArrowDown: [-1, 0], s: [-1, 0], S: [-1, 0] };
+    if (dirs[k]) { slideDir(dirs[k][0], dirs[k][1]); e.preventDefault(); }
+    else if (k === 'u' || k === 'U') undo();
+    else if (k === 'h' || k === 'H') hint();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && playing && !finished && !paused) pauseGame();
+  });
+
+  buildSizes(); refreshRecord(); refreshContinue(); setSound();
+
+  /* hooks for screenshots/tests */
+  window.NumberSort = {
+    arrange: function (kind) {
+      var conf = { gentle: [5, 'gentle', 11], classic: [6, 'classic', 7], marathon: [8, 'marathon', 23] }[kind || 'classic'];
+      startGame(conf[0], conf[1]);
+      board = scramble(n, mulberry(conf[2]));
+      moves = 42; elapsed = 95; undoStack = []; solutionCache = null;
+      $('stat-time').textContent = fmtTime(elapsed);
+      buildBoard(); render();
+      log(homeCount(board) + ' of ' + (n * n - 1) + ' tiles home. Patterns match home rows.');
+      return board.slice();
+    },
+    start: startGame,
+    state: function () {
+      return { n: n, mode: mode, board: board.slice(), moves: moves, hintsLeft: hintsLeft, assisted: assisted,
+               playing: playing, paused: paused, finished: finished, home: homeCount(board), unlocked: unlocked };
+    },
+    setBoard: function (b, nn, md) {
+      startGame(nn || n, md || mode);
+      board = b.slice(); moves = 0; elapsed = 0; assisted = false;
+      hintsLeft = MODES[mode].hints; undoStack = []; solutionCache = null;
+      buildBoard(); render();
+    },
+    solveMoves: function () { var s = getSolution(); return s ? s.length : -1; },
+    solveBoard: solveBoard,
+    tap: onTileTap,
+    hint: hint,
+    robot: robot,
+    undo: undo
+  };
 })();
