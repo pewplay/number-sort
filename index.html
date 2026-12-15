@@ -1,14 +1,91 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#411a0a" />
-    <title>Number Sort</title>
-    <link rel="stylesheet" href="game.css" />
-  </head>
-  <body>
-    <div id="root" class="wh"></div>
-    <script src="game.js"></script>
-  </body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1035">
+  <title>Number Sort</title>
+  <script src="ui/pewplay-theme.js"></script>
+  <link rel="stylesheet" href="ui/pewplay-ui.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="play" class="hidden" aria-label="Number Sort game">
+      <header id="head">
+        <div class="stat"><span class="stat-label">Board</span><span id="stat-size" class="stat-value">4×4</span></div>
+        <div class="stat"><span class="stat-label">Time</span><span id="stat-time" class="stat-value">0:00</span></div>
+        <div class="stat"><span class="stat-label">Moves</span><span id="stat-moves" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Home</span><span id="stat-home" class="stat-value">0%</span></div>
+        <div class="stat"><span class="stat-label">Hints</span><span id="stat-hints" class="stat-value">∞</span></div>
+        <div class="topbar">
+          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+          </button>
+          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="stage">
+        <div id="board" role="group" aria-label="Sliding tile board. Tap a tile in the same row or column as the empty gap to slide it."></div>
+        <div id="banner" class="hidden" aria-hidden="true"></div>
+      </div>
+      <div id="controls">
+        <button id="btn-undo" class="pp-btn ghost" type="button">↩ Undo</button>
+        <button id="btn-hint" class="pp-btn ghost" type="button">★ Hint</button>
+        <button id="btn-robot" class="pp-btn ghost" type="button">🤖 Robot</button>
+        <button id="btn-peek" class="pp-btn ghost" type="button">◎ Peek</button>
+        <button id="btn-new" class="pp-btn ghost" type="button">⟳ Shuffle</button>
+      </div>
+      <p id="log" aria-live="polite">Slide the tiles into order, gap last.</p>
+      <p id="hint"><strong>Tap</strong> any tile in the gap's row or column to slide the whole line. <strong>Arrows / WASD / swipe</strong> slide one tile. Each tile's <strong>pattern</strong> matches its home row, and a <strong>✓</strong> marks tiles already home. <strong>H</strong> hint, <strong>U</strong> undo, <strong>Esc</strong> pause, <strong>M</strong> sound. Hints and the robot mark the board assisted: no best time, no unlock.</p>
+    </section>
+
+    <section id="start" class="pp-start" aria-labelledby="start-title">
+      <div class="pp-start-inner">
+        <header class="pp-start-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1b1035"/><rect x="8" y="8" width="16" height="16" rx="3" fill="#ff6b5e"/><rect x="28" y="8" width="16" height="16" rx="3" fill="#ffb454"/><rect x="8" y="28" width="16" height="16" rx="3" fill="#2ee6c8"/><rect x="28" y="28" width="16" height="16" rx="3" fill="none" stroke="#8f7bff" stroke-width="2" stroke-dasharray="4 3"/></svg>
+          <div>
+            <h1 id="start-title" class="pp-start-title">Number Sort</h1>
+            <p class="pp-start-lead">Slide the numbered tiles back into order through the single empty gap — from a cosy 3×3 to a brutal 13×13 with 168 tiles.</p>
+          </div>
+        </header>
+        <div class="pp-modes">
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#1b1035"/><g><rect x="52" y="42" width="66" height="66" rx="10" fill="#ff6b5e"/><rect x="126" y="42" width="66" height="66" rx="10" fill="#ffb454"/><rect x="200" y="42" width="66" height="66" rx="10" fill="#ffe45e"/><rect x="274" y="42" width="66" height="66" rx="10" fill="#2ee6c8"/><rect x="348" y="42" width="66" height="66" rx="10" fill="none" stroke="#8f7bff" stroke-width="3" stroke-dasharray="8 6"/></g><circle cx="85" cy="75" r="13" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="5"/><path d="M126 60h66M126 75h66M126 90h66" stroke="#ffffff" stroke-opacity=".45" stroke-width="6"/><path d="M214 96 252 58M200 82l38-38M228 108l38-38" stroke="#000000" stroke-opacity=".22" stroke-width="6"/><path d="M306 60v48M291 75h30" stroke="#ffffff" stroke-opacity=".5" stroke-width="6"/><path d="M338 75h34m0 0-13-11m13 11-13 11" stroke="#ffe45e" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h2 class="pp-mode-title">Pick a board, sort it out</h2>
+            <p class="pp-mode-text"><strong>Gentle</strong>: ghost numbers, endless hints. <strong>Classic</strong>: 10 hints. <strong>Marathon ×1.5</strong>: 3 hints, no peek. Solve 8×8 yourself to unlock 9×9–13×13.</p>
+            <div class="pp-seg" role="group" aria-label="Mode">
+              <button type="button" data-mode="gentle">Gentle</button>
+              <button type="button" data-mode="classic">Classic</button>
+              <button type="button" data-mode="marathon">Marathon ×1.5</button>
+            </div>
+            <div id="sizes" role="group" aria-label="Board size"></div>
+            <button id="btn-play" class="pp-btn primary" type="button">Start sorting!</button>
+            <button id="btn-continue" class="pp-btn ghost hidden" type="button">Continue</button>
+          </article>
+        </div>
+        <p id="record" class="pp-start-foot"></p>
+      </div>
+    </section>
+
+    <div id="overlay" class="pp-overlay hidden">
+      <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
+        <div class="pp-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1b1035"/><rect x="8" y="8" width="16" height="16" rx="3" fill="#ff6b5e"/><rect x="28" y="8" width="16" height="16" rx="3" fill="#ffb454"/><rect x="8" y="28" width="16" height="16" rx="3" fill="#2ee6c8"/><rect x="28" y="28" width="16" height="16" rx="3" fill="#8f7bff"/></svg>
+          <div id="ov-title" class="pp-eyebrow"></div>
+          <h2 id="ov-name" class="pp-title"></h2>
+        </div>
+        <p id="ov-text" class="pp-text"></p>
+        <dl id="ov-stats"></dl>
+        <div class="pp-actions">
+          <button id="ov-main" class="pp-btn primary" type="button">Sort again</button>
+          <button id="ov-menu" class="pp-btn ghost" type="button">Back to start</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script src="game.js"></script>
+</body>
 </html>
