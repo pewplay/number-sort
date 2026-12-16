@@ -1,5 +1,7 @@
 /* Number Sort — PewPlay original. Sliding tiles, boards 3x3..13x13,
-   constructive solver for hints/robot, patterns per home row. */
+   constructive solver for hints/robot, patterns per home row.
+   HUD: mode top-left, Home/Moves big top-centre, red fullscreen
+   top-right (also in menu), cream/teal tile-workshop look. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -205,13 +207,13 @@
       el.setAttribute('aria-label', 'Tile ' + v + (v === i + 1 ? ', home' : ''));
     }
     var home = homeCount(board), pct = Math.round(home / (n * n - 1) * 100);
-    $('stat-size').textContent = n + '×' + n;
+    $('hud-mode-name').textContent = MODES[mode].label + ' · ' + n + '×' + n;
     $('stat-moves').textContent = moves;
     $('stat-home').textContent = pct + '%';
     $('stat-hints').textContent = hintsLeft === Infinity ? '∞' : hintsLeft;
     $('btn-undo').disabled = !undoStack.length || !!robotTimer;
     $('btn-hint').disabled = hintsLeft <= 0 || !!robotTimer || finished;
-    $('btn-robot').textContent = robotTimer ? '■ Stop robot' : '🤖 Robot';
+    $('btn-robot').textContent = robotTimer ? '■ Stop robot' : 'Robot';
     $('btn-peek').disabled = !MODES[mode].peek;
   }
   function fmtTime(sec) {
@@ -232,9 +234,9 @@
   function startTimer() {
     if (timerOn) return;
     timerOn = true; startedAt = Date.now();
-    tickTimer = setInterval(function () { $('stat-time').textContent = fmtTime(nowSec()); }, 250);
+    tickTimer = setInterval(function () { $('stat-time').textContent = '◷ ' + fmtTime(nowSec()); }, 250);
   }
-  function freezeTimer() { elapsed = nowSec(); timerOn = false; clearInterval(tickTimer); $('stat-time').textContent = fmtTime(elapsed); }
+  function freezeTimer() { elapsed = nowSec(); timerOn = false; clearInterval(tickTimer); $('stat-time').textContent = '◷ ' + fmtTime(elapsed); }
 
   /* ---------- moves ---------- */
   function saveGame() {
@@ -357,8 +359,9 @@
     playing = true; paused = false; finished = false; timerOn = false;
     $('start').classList.add('hidden');
     $('overlay').classList.add('hidden');
+    $('btn-pause').classList.remove('hidden');
     $('play').classList.remove('hidden');
-    $('stat-time').textContent = fmtTime(elapsed);
+    $('stat-time').textContent = '◷ ' + fmtTime(elapsed);
     buildBoard();
     log(n + '×' + n + ' ' + MODES[mode].label + ': slide the tiles into order, gap last.' + (assisted ? ' (assisted)' : ''));
     saveGame();
@@ -416,6 +419,7 @@
     saveGameResume();
     $('overlay').classList.add('hidden');
     $('play').classList.add('hidden');
+    $('btn-pause').classList.add('hidden');
     $('start').classList.remove('hidden');
     buildSizes(); refreshRecord(); refreshContinue();
   }
@@ -506,6 +510,7 @@
 
   document.addEventListener('keydown', function (e) {
     var k = e.key;
+    if (k === 'Escape' && fsElement()) return; // Esc esce dal fullscreen, niente pausa
     if (k === 'Escape' || k === 'p' || k === 'P') {
       if (playing && !finished) { paused ? resumeGame() : pauseGame(); e.preventDefault(); }
       return;
@@ -522,6 +527,32 @@
     if (document.hidden && playing && !finished && !paused) pauseGame();
   });
 
+  // ── fullscreen: pulsante rosso dentro il gioco, anche in menu ──
+  // Safari iPhone non ha il fullscreen degli elementi: pulsante nascosto.
+  // Se la richiesta viene rifiutata (iframe senza allowfullscreen) si nasconde.
+  var btnFs = $('btn-fullscreen');
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+  });
+
   buildSizes(); refreshRecord(); refreshContinue(); setSound();
 
   /* hooks for screenshots/tests */
@@ -531,7 +562,7 @@
       startGame(conf[0], conf[1]);
       board = scramble(n, mulberry(conf[2]));
       moves = 42; elapsed = 95; undoStack = []; solutionCache = null;
-      $('stat-time').textContent = fmtTime(elapsed);
+      $('stat-time').textContent = '◷ ' + fmtTime(elapsed);
       buildBoard(); render();
       log(homeCount(board) + ' of ' + (n * n - 1) + ' tiles home. Patterns match home rows.');
       return board.slice();

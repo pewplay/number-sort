@@ -3,58 +3,68 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1b1035">
+  <meta name="theme-color" content="#f6ead2">
   <title>Number Sort</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="ui/pewplay-estetica.css">
 </head>
 <body>
   <main id="app">
+    <div class="topbar">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-pause" class="pp-iconbtn hidden" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+      </button>
+      <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
     <section id="play" class="hidden" aria-label="Number Sort game">
-      <header id="head">
-        <div class="stat"><span class="stat-label">Board</span><span id="stat-size" class="stat-value">4×4</span></div>
-        <div class="stat"><span class="stat-label">Time</span><span id="stat-time" class="stat-value">0:00</span></div>
-        <div class="stat"><span class="stat-label">Moves</span><span id="stat-moves" class="stat-value">0</span></div>
-        <div class="stat"><span class="stat-label">Home</span><span id="stat-home" class="stat-value">0%</span></div>
-        <div class="stat"><span class="stat-label">Hints</span><span id="stat-hints" class="stat-value">∞</span></div>
-        <div class="topbar">
-          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
-          </button>
-          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
+      <div id="hud-mode">
+        <div class="mode-name" id="hud-mode-name">Classic · 4×4</div>
+        <div class="mode-sub"><span id="stat-time">◷ 0:00</span> · ★ hints <span id="stat-hints">∞</span></div>
+      </div>
+      <div id="scoreboard" aria-live="off">
+        <div class="sb-side left">
+          <div class="sb-name">Home</div>
+          <div class="sb-score" id="stat-home">0%</div>
         </div>
-      </header>
+        <div class="sb-mid"><span>SLIDE INTO ORDER</span><span>GAP LAST</span></div>
+        <div class="sb-side right">
+          <div class="sb-name">Moves</div>
+          <div class="sb-score" id="stat-moves">0</div>
+        </div>
+      </div>
       <div id="stage">
         <div id="board" role="group" aria-label="Sliding tile board. Tap a tile in the same row or column as the empty gap to slide it."></div>
         <div id="banner" class="hidden" aria-hidden="true"></div>
       </div>
       <div id="controls">
-        <button id="btn-undo" class="pp-btn ghost" type="button">↩ Undo</button>
-        <button id="btn-hint" class="pp-btn ghost" type="button">★ Hint</button>
-        <button id="btn-robot" class="pp-btn ghost" type="button">🤖 Robot</button>
-        <button id="btn-peek" class="pp-btn ghost" type="button">◎ Peek</button>
-        <button id="btn-new" class="pp-btn ghost" type="button">⟳ Shuffle</button>
+        <button id="btn-undo" class="ctl-btn" type="button">↩ Undo</button>
+        <button id="btn-hint" class="ctl-btn primary" type="button">★ Hint</button>
+        <button id="btn-robot" class="ctl-btn" type="button">Robot</button>
+        <button id="btn-peek" class="ctl-btn" type="button">◎ Peek</button>
+        <button id="btn-new" class="ctl-btn" type="button">⟳ Shuffle</button>
       </div>
       <p id="log" aria-live="polite">Slide the tiles into order, gap last.</p>
-      <p id="hint"><strong>Tap</strong> any tile in the gap's row or column to slide the whole line. <strong>Arrows / WASD / swipe</strong> slide one tile. Each tile's <strong>pattern</strong> matches its home row, and a <strong>✓</strong> marks tiles already home. <strong>H</strong> hint, <strong>U</strong> undo, <strong>Esc</strong> pause, <strong>M</strong> sound. Hints and the robot mark the board assisted: no best time, no unlock.</p>
+      <p id="hint"><strong>Tap</strong> any tile in the gap's row or column to slide the whole line. <strong>Arrows / WASD / swipe</strong> slide one tile. Each tile's <strong>pattern</strong> matches its home row, and a <strong>✓</strong> marks tiles already home. <strong>H</strong> hint, <strong>U</strong> undo, <strong>Esc</strong> pause, <strong>M</strong> sound. Home % and Moves sit top-centre. Hints and the robot mark the board assisted: no best time, no unlock.</p>
     </section>
 
     <section id="start" class="pp-start" aria-labelledby="start-title">
       <div class="pp-start-inner">
         <header class="pp-start-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1b1035"/><rect x="8" y="8" width="16" height="16" rx="3" fill="#ff6b5e"/><rect x="28" y="8" width="16" height="16" rx="3" fill="#ffb454"/><rect x="8" y="28" width="16" height="16" rx="3" fill="#2ee6c8"/><rect x="28" y="28" width="16" height="16" rx="3" fill="none" stroke="#8f7bff" stroke-width="2" stroke-dasharray="4 3"/></svg>
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="10" fill="#123f3c"/><rect x="7" y="7" width="17" height="17" rx="4" fill="#ff6b5e"/><rect x="28" y="7" width="17" height="17" rx="4" fill="#ffb454"/><rect x="7" y="28" width="17" height="17" rx="4" fill="#2ec4a6"/><rect x="28" y="28" width="17" height="17" rx="4" fill="none" stroke="#f6ead2" stroke-width="2" stroke-dasharray="4 3"/><text x="15.5" y="20" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">1</text><text x="36.5" y="20" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">2</text><text x="15.5" y="41" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">3</text></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Number Sort</h1>
-            <p class="pp-start-lead">Slide the numbered tiles back into order through the single empty gap — from a cosy 3×3 to a brutal 13×13 with 168 tiles.</p>
+            <p class="pp-start-lead">Slide the numbered tiles back into order through the single empty gap — from a cosy 3×3 to a brutal 13×13 with 168 tiles. The red button top-right is fullscreen.</p>
           </div>
         </header>
         <div class="pp-modes">
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#1b1035"/><g><rect x="52" y="42" width="66" height="66" rx="10" fill="#ff6b5e"/><rect x="126" y="42" width="66" height="66" rx="10" fill="#ffb454"/><rect x="200" y="42" width="66" height="66" rx="10" fill="#ffe45e"/><rect x="274" y="42" width="66" height="66" rx="10" fill="#2ee6c8"/><rect x="348" y="42" width="66" height="66" rx="10" fill="none" stroke="#8f7bff" stroke-width="3" stroke-dasharray="8 6"/></g><circle cx="85" cy="75" r="13" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="5"/><path d="M126 60h66M126 75h66M126 90h66" stroke="#ffffff" stroke-opacity=".45" stroke-width="6"/><path d="M214 96 252 58M200 82l38-38M228 108l38-38" stroke="#000000" stroke-opacity=".22" stroke-width="6"/><path d="M306 60v48M291 75h30" stroke="#ffffff" stroke-opacity=".5" stroke-width="6"/><path d="M338 75h34m0 0-13-11m13 11-13 11" stroke="#ffe45e" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#123f3c"/><g font-family="system-ui,sans-serif" font-size="30" font-weight="900" fill="#fff" text-anchor="middle"><rect x="52" y="42" width="66" height="66" rx="10" fill="#ff6b5e"/><text x="85" y="86">1</text><rect x="126" y="42" width="66" height="66" rx="10" fill="#ffb454"/><text x="159" y="86">2</text><rect x="200" y="42" width="66" height="66" rx="10" fill="#e8c832"/><text x="233" y="86">3</text><rect x="274" y="42" width="66" height="66" rx="10" fill="#2ec4a6"/><text x="307" y="86">4</text><rect x="348" y="42" width="66" height="66" rx="10" fill="none" stroke="#f6ead2" stroke-width="3" stroke-dasharray="8 6"/></g><path d="M330 75h40m0 0-13-11m13 11-13 11" stroke="#ffe45e" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <h2 class="pp-mode-title">Pick a board, sort it out</h2>
             <p class="pp-mode-text"><strong>Gentle</strong>: ghost numbers, endless hints. <strong>Classic</strong>: 10 hints. <strong>Marathon ×1.5</strong>: 3 hints, no peek. Solve 8×8 yourself to unlock 9×9–13×13.</p>
             <div class="pp-seg" role="group" aria-label="Mode">
@@ -74,7 +84,7 @@
     <div id="overlay" class="pp-overlay hidden">
       <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
         <div class="pp-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#1b1035"/><rect x="8" y="8" width="16" height="16" rx="3" fill="#ff6b5e"/><rect x="28" y="8" width="16" height="16" rx="3" fill="#ffb454"/><rect x="8" y="28" width="16" height="16" rx="3" fill="#2ee6c8"/><rect x="28" y="28" width="16" height="16" rx="3" fill="#8f7bff"/></svg>
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="10" fill="#123f3c"/><rect x="7" y="7" width="17" height="17" rx="4" fill="#ff6b5e"/><rect x="28" y="7" width="17" height="17" rx="4" fill="#ffb454"/><rect x="7" y="28" width="17" height="17" rx="4" fill="#2ec4a6"/><rect x="28" y="28" width="17" height="17" rx="4" fill="none" stroke="#f6ead2" stroke-width="2" stroke-dasharray="4 3"/><text x="15.5" y="20" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">1</text><text x="36.5" y="20" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">2</text><text x="15.5" y="41" font-size="11" font-weight="900" fill="#fff" text-anchor="middle">3</text></svg>
           <div id="ov-title" class="pp-eyebrow"></div>
           <h2 id="ov-name" class="pp-title"></h2>
         </div>
@@ -88,6 +98,5 @@
     </div>
   </main>
   <script src="game.js"></script>
-  <script src="ui/pewplay-estetica.js"></script>
 </body>
 </html>
