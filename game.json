@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
-  "about": "Number Sort is the classic sliding-tile puzzle at every scale you could want, played with patterned enamel tiles in a deep teal tray on a cream workshop table. There are no bars: the mode and clock sit top-left, your Home percentage and move count are big at the top centre, and the red button top-right switches to fullscreen. Each board starts shuffled with a single empty gap: slide tiles through the gap until the numbers read in order from the top-left, with the gap finishing in the bottom-right corner. Tap any tile in the gap's row or column and the whole line slides at once.\n\nEvery tile carries the pattern of its home row and a tick when it is already home, so you can read the board at a glance. Gentle mode adds faint ghost numbers and endless hints, Classic gives you ten hints, and Marathon cuts you to three hints with no peek for one and a half times the points. A built-in solver powers the hints and a robot that can finish any board for you, but assisted boards do not set best times.\n\nBoards run from a cosy 3x3 warm-up to 8x8. Solve the 8x8 yourself, with no help, and the giant boards unlock: 9x9 all the way to 13x13, where 168 tiles stand between you and order. Your best clean time for every board and mode is saved, and an unfinished board waits for you with Continue.",
+  "about": "Number Sort is the classic sliding-tile puzzle at every scale you could want, played with patterned enamel tiles in a deep teal tray on a cream workshop table. There are no bars: the mode and clock sit top-left, and your Home percentage and move count are big at the top centre. Each board starts shuffled with a single empty gap: slide tiles through the gap until the numbers read in order from the top-left, with the gap finishing in the bottom-right corner. Tap any tile in the gap's row or column and the whole line slides at once.\n\nEvery tile carries the pattern of its home row and a tick when it is already home, so you can read the board at a glance. Gentle mode adds faint ghost numbers and endless hints, Classic gives you ten hints, and Marathon cuts you to three hints with no peek for one and a half times the points. A built-in solver powers the hints and a robot that can finish any board for you, but assisted boards do not set best times.\n\nBoards run from a cosy 3x3 warm-up to 8x8. Solve the 8x8 yourself, with no help, and the giant boards unlock: 9x9 all the way to 13x13, where 168 tiles stand between you and order. Your best clean time for every board and mode is saved, and an unfinished board waits for you with Continue.",
   "added": "2026-10-01",
   "author": "PewPlay",
   "category": "Puzzle",
@@ -31,9 +31,18 @@
     }
   ],
   "cover": "cover.png",
-  "description": "Slide numbered tiles back into order on boards from 3x3 up to a brutal 13x13 in this free sliding puzzle you can play in your browser.",
+  "seoTitle": "Number Sort: Free Sliding Number Puzzle Online",
+  "description": "Number Sort is a free browser sliding puzzle: put numbered tiles back in order on boards from 3x3 up to a brutal 13x13.",
   "draft": false,
   "faq": [
+    {
+      "question": "How do you solve a sliding number puzzle?",
+      "answer": "Work from the top, placing one row at a time, and leave the last two rows until the end. Move tiles through the empty space, using whole-line slides to save effort."
+    },
+    {
+      "question": "Can you play Number Sort and continue later?",
+      "answer": "Yes. An unfinished board waits for you with the Continue option. Your best clean time is also saved for every board size and mode."
+    },
     {
       "answer": "Yes, Number Sort is completely free and runs right in your browser with nothing to install.",
       "question": "Is Number Sort free to play?"
@@ -51,7 +60,7 @@
       "question": "What is the difference between the modes?"
     }
   ],
-  "howToPlay": "Slide tiles into the empty gap until all numbers are in order, left to right and top to bottom, with the gap in the bottom-right. Click or tap any tile in the same row or column as the gap to slide the whole line, or use arrow keys, WASD and swipes to slide one tile. The big counter at the top shows how many tiles are home and how many moves you have made. Hints play one solver move and the robot solves the board, but either one marks the board assisted. Solve 8x8 unassisted to unlock 9x9 to 13x13. The red button top-right is fullscreen.",
+  "howToPlay": "Number Sort is a sliding puzzle where you put the tiles in numerical order with the empty gap in the bottom-right corner. Click or tap a tile in the same row or column as the gap to slide the whole line. Arrow keys, WASD or swipes slide one tile. The counters show your moves and how many tiles are home, and tiles in the right place get a tick.\n\nBoards range from 3x3 to 8x8. Solve the 8x8 without help to unlock 9x9 through 13x13. Gentle offers ghost numbers and endless hints, Classic gives ten hints, and Marathon gives three hints, no peek and 1.5 times the points. A robot can finish the board, but hints or the robot mark it assisted, so no best time is set.",
   "orientation": "any",
   "playMode": "SinglePlayer",
   "screenshots": [
